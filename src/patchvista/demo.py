@@ -112,7 +112,8 @@ def create_demo(directory: Path):
             {"name": "Store overview", "path": "/", "wait_for": ".stats"},
             {"name": "Checkout", "path": "/checkout.html", "wait_for": ".checkout"},
         ],
-        "visual": {"threshold": 0.001, "pixel_tolerance": 16},
+        # Show every deliberate fixture change, regardless of OS font rasterization.
+        "visual": {"threshold": 0, "pixel_tolerance": 16},
     }
     (repo / "patchvista.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return repo, config
