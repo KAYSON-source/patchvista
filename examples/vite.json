@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "title": "Frontend verification",
+  "checks": [
+    {"name": "Install dependencies", "command": ["npm", "ci"], "timeout": 180},
+    {"name": "Unit tests", "command": ["npm", "run", "test", "--", "--run"], "timeout": 120}
+  ],
+  "server": {
+    "command": ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "{port}", "--strictPort"],
+    "timeout": 30
+  },
+  "pages": [{"name": "Home", "path": "/", "wait_for": "main", "mask": []}],
+  "visual": {"threshold": 0.01, "pixel_tolerance": 16}
+}

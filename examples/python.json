@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "title": "Python change verification",
+  "checks": [
+    {"name": "Tests", "command": ["{python}", "-m", "pytest", "-q"], "timeout": 120}
+  ],
+  "pages": []
+}
