@@ -39,10 +39,33 @@ def load_config(path: Path):
     return validate_config(raw)
 
 
+def command_steps(steps, field):
+    if not isinstance(steps, list):
+        raise PatchVistaError(f"{field} must be an array.")
+    normalized = []
+    names = set()
+    for index, step in enumerate(steps):
+        label = f"{field}[{index}]"
+        if not isinstance(step, dict) or set(step) - {"name", "command", "timeout"}:
+            raise PatchVistaError(f"{label} must contain name, command, and optionally timeout.")
+        name = step.get("name")
+        if not isinstance(name, str) or not name.strip() or name in names:
+            raise PatchVistaError(f"{label} needs a unique, nonempty name.")
+        names.add(name)
+        normalized.append(
+            {
+                "name": name,
+                "command": command(step.get("command"), f"{label}.command"),
+                "timeout": positive(step.get("timeout", 120), f"{label}.timeout"),
+            }
+        )
+    return normalized
+
+
 def validate_config(raw):
     if not isinstance(raw, dict):
         raise PatchVistaError("Configuration must be a JSON object.")
-    unknown = set(raw) - {"version", "title", "checks", "server", "pages", "visual"}
+    unknown = set(raw) - {"version", "title", "setup", "checks", "server", "pages", "visual"}
     if unknown:
         raise PatchVistaError(f"Unknown configuration field(s): {', '.join(sorted(unknown))}")
     if raw.get("version", 1) != 1 or isinstance(raw.get("version"), bool):
@@ -50,28 +73,11 @@ def validate_config(raw):
     config = {"version": 1, "title": raw.get("title", "Change verification")}
     if not isinstance(config["title"], str) or not config["title"].strip():
         raise PatchVistaError("title must be a nonempty string.")
-    checks = raw.get("checks", [])
+    config["setup"] = command_steps(raw.get("setup", []), "setup")
+    config["checks"] = command_steps(raw.get("checks", []), "checks")
     pages = raw.get("pages", [])
-    if not isinstance(checks, list) or not isinstance(pages, list):
-        raise PatchVistaError("checks and pages must be arrays.")
-    config["checks"] = []
-    names = set()
-    for index, check in enumerate(checks):
-        if not isinstance(check, dict) or set(check) - {"name", "command", "timeout"}:
-            raise PatchVistaError(
-                f"checks[{index}] must contain name, command, and optionally timeout."
-            )
-        name = check.get("name")
-        if not isinstance(name, str) or not name.strip() or name in names:
-            raise PatchVistaError("Every check needs a unique, nonempty name.")
-        names.add(name)
-        config["checks"].append(
-            {
-                "name": name,
-                "command": command(check.get("command"), f"check {name!r} command"),
-                "timeout": positive(check.get("timeout", 120), "check timeout"),
-            }
-        )
+    if not isinstance(pages, list):
+        raise PatchVistaError("pages must be an array.")
     server = raw.get("server")
     if pages and server is None:
         raise PatchVistaError("pages require a server command for each revision.")

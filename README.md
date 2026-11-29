@@ -21,6 +21,8 @@ PatchVista gives that review a single home:
   detached Git worktrees. Your original checkout stays intact.
 - **Observable outcomes.** Passing checks, improvements, regressions, timeouts and
   execution errors are shown separately.
+- **Per-revision setup.** Run installs and builds before collecting evidence.
+  The report shows which setup step blocked a revision and why.
 - **Visual evidence.** Start each revision's local preview, capture matching pages,
   and inspect a before/after slider or highlighted pixel differences.
 - **Portable reports.** A self-contained HTML file, structured JSON and Markdown
@@ -33,7 +35,7 @@ or automatically approve a pull request.
 
 ## Try the demo
 
-Requires **Python 3.10+** and **Git 2.30+**. v0.1 installs from source and is not
+Requires **Python 3.10+** and **Git 2.30+**. PatchVista installs from source and is not
 published on PyPI.
 
 ```bash
@@ -101,8 +103,10 @@ describe commands, masks, readiness selectors and screenshot sizes.
 
 Commands are argument arrays, not shell strings. `{python}` is the interpreter
 running PatchVista; `{port}` is a free loopback port. Checks run sequentially in
-each revision. Add an explicit setup check such as `["npm", "ci"]` when worktree
-dependencies need installation. Nothing installs automatically.
+each revision. Add a `setup` array for prerequisites such as
+`{"name": "Install dependencies", "command": ["npm", "ci"], "timeout": 180}`.
+If a setup step fails, the report captures its output and marks that revision's
+remaining steps, checks and screenshots as skipped. The other revision still runs.
 
 ## Output and exit codes
 
@@ -119,7 +123,7 @@ dependencies need installation. Nothing installs automatically.
 | `passed` | Head commands passed; pages stayed within configured thresholds | `0` |
 | `review` | Pixel differences, size changes or head browser errors need review | `0` |
 | `failed` | At least one command failed on head | `1` |
-| `incomplete` | Missing evidence, timeout, execution/preview error or no checks | `2` |
+| `incomplete` | Missing evidence, setup failure, timeout, execution/preview error or no checks | `2` |
 
 Use `--fail-on-visual` to make `review` exit `1`. Invalid configuration and unknown
 revisions exit `2`. Nonempty output directories are never overwritten.
@@ -138,7 +142,7 @@ revisions exit `2`. Nonempty output directories are never overwritten.
 - Displayed command logs are limited to 80 KB; diff display is limited to 250 KB.
   Comparison errors remain visible as incomplete evidence.
 - Reports contain diffs, logs and screenshots. Inspect before sharing: automatic
-  secret redaction is not included in v0.1.
+  secret redaction is not included.
 - Normal completion and handled errors clean up worktrees and preview processes.
   Forced OS termination may require `git worktree prune`.
 
@@ -169,7 +173,8 @@ history, run `patchvista run --base origin/main --output evidence`, and upload t
 - [x] Git snapshots and before/after command results
 - [x] Local previews, masks and screenshot diffs
 - [x] Portable reports and reproducible demo
-- [ ] Named setup phases and per-project environments
+- [x] Named setup steps
+- [ ] Per-project environments
 - [ ] User assertions for intended page behavior
 - [ ] CI annotations and report history
 

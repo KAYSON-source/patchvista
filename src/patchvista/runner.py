@@ -40,6 +40,25 @@ def verdict(checks, pages):
     return "passed"
 
 
+def _run_steps(config, report, label, cwd, progress):
+    blocked = None
+    for phase in ("setup", "checks"):
+        for step, comparison in zip(config[phase], report[phase], strict=True):
+            if blocked:
+                result = {"status": "skipped", "exit_code": None, "duration": 0, "log": blocked}
+            else:
+                prefix = "setup · " if phase == "setup" else ""
+                progress(f"  {label:4} · {prefix}{step['name']} …")
+                result = run_command(expand(step["command"]), cwd, step["timeout"])
+                progress(f"         {result['status']} ({result['duration']:.2f}s)")
+                if phase == "setup" and result["status"] != "passed":
+                    blocked = f"Skipped because setup step {step['name']!r} did not pass."
+                    progress(f"         {blocked}")
+            result["command"] = step["command"]
+            comparison[label] = result
+    return blocked
+
+
 def run(repo: Path, base_ref: str, head_ref: str, config: dict, output: Path, progress=print):
     started = time.monotonic()
     config = validate_config(config)
@@ -70,33 +89,33 @@ def run(repo: Path, base_ref: str, head_ref: str, config: dict, output: Path, pr
         "files": files,
         "diff": diff,
         "diff_truncated": truncated,
-        "checks": [],
+        "setup": [{"name": step["name"]} for step in config["setup"]],
+        "checks": [{"name": step["name"]} for step in config["checks"]],
         "pages": [],
         "config": config,
         "scope": "Committed snapshots only. Uncommitted and untracked source files are not included.",
     }
-    command_results = {"base": [], "head": []}
     page_results = {"base": [], "head": []}
     with checkouts(repo, base, head) as paths:
         for label in ("base", "head"):
-            for check in config["checks"]:
-                progress(f"  {label:4} · {check['name']} …")
-                result = run_command(expand(check["command"]), paths[label], check["timeout"])
-                result["command"] = check["command"]
-                command_results[label].append(result)
-                progress(f"         {result['status']} ({result['duration']:.2f}s)")
-            if config["pages"]:
+            blocked = _run_steps(config, report, label, paths[label], progress)
+            if blocked:
+                page_results[label] = [
+                    {
+                        "name": page["name"],
+                        "path": page["path"],
+                        "status": "skipped",
+                        "errors": [],
+                        "error": blocked,
+                    }
+                    for page in config["pages"]
+                ]
+            elif config["pages"]:
                 progress(f"  {label:4} · capturing {len(config['pages'])} page(s) …")
                 page_results[label] = capture_revision(paths[label], label, config, output)
-    for index, check in enumerate(config["checks"]):
-        before, after = command_results["base"][index], command_results["head"][index]
-        report["checks"].append(
-            {
-                "name": check["name"],
-                "base": before,
-                "head": after,
-                "transition": transition(before["status"], after["status"]),
-            }
+    for comparison in report["setup"] + report["checks"]:
+        comparison["transition"] = transition(
+            comparison["base"]["status"], comparison["head"]["status"]
         )
     report["pages"] = compare_pages(page_results["base"], page_results["head"], config, output)
     report["verdict"] = verdict(report["checks"], report["pages"])

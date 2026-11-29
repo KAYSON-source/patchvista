@@ -14,6 +14,14 @@ from patchvista.config import PatchVistaError, validate_config
         {"typo": 1},
         {"title": ""},
         {"checks": "test"},
+        {"setup": "install"},
+        {"setup": [{"name": "Prepare", "command": "install"}]},
+        {
+            "setup": [
+                {"name": "Prep", "command": ["build"]},
+                {"name": "Prep", "command": ["install"]},
+            ]
+        },
         {"checks": [{"name": "a", "command": "echo a"}]},
         {"checks": [{"name": "a", "command": []}]},
         {"checks": [{"name": "a", "command": ["echo"], "timeout": math.inf}]},
@@ -42,10 +50,12 @@ def test_defaults_and_visual_config():
     config = validate_config(
         {
             "checks": [{"name": "Test", "command": ["{python}", "test.py"]}],
+            "setup": [{"name": "Prepare", "command": ["{python}", "prepare.py"]}],
             "server": {"command": ["serve", "{port}"]},
             "pages": [{"name": "Home", "path": "/", "mask": [".clock"]}],
         }
     )
     assert config["checks"][0]["timeout"] == 120
+    assert config["setup"][0]["timeout"] == 120
     assert config["pages"][0]["width"] == 1280
     assert config["pages"][0]["mask"] == [".clock"]

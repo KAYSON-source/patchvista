@@ -5,16 +5,20 @@ unknown fields are rejected. `version` defaults to `1`; `title` sets the report 
 
 ## Commands
 
-`checks` is an ordered array. Each entry needs a unique `name` and a nonempty
-`command` array; `timeout` defaults to 120 seconds (maximum 86400).
+`setup` and `checks` are optional, ordered arrays. Each entry needs a unique
+`name` within its array and a nonempty `command` array. `timeout` defaults to
+120 seconds (maximum 86400).
 
 Commands execute without a shell. Use an explicit shell only when shell syntax is
 intended. `{python}` expands to the interpreter running PatchVista. No environment
 variable expansion is performed in argument strings. Checks run sequentially on
 base and then head; later checks still run after a failure to collect evidence.
 
-Dependencies are not installed automatically. Add explicit setup commands when
-needed, or use an environment where your project's dependencies are available.
+Each worktree runs `setup` before checks and previews. Use it for commands such
+as `npm ci` or a build that produces files your checks need. If a step fails,
+times out, or cannot start, that revision's remaining setup, checks and
+screenshots are recorded as `skipped` with the name of the blocking step. The
+other revision continues. Setup alone does not count as test or visual evidence.
 
 ## Local preview and pages
 
@@ -52,8 +56,10 @@ pixels on grayscale head content. This is pixel comparison, not semantic analysi
 {
   "version": 1,
   "title": "Review the settings redesign",
+  "setup": [
+    {"name": "Install dependencies", "command": ["npm", "ci"], "timeout": 180}
+  ],
   "checks": [
-    {"name": "Install dependencies", "command": ["npm", "ci"], "timeout": 180},
     {"name": "Unit tests", "command": ["npm", "run", "test", "--", "--run"], "timeout": 120}
   ],
   "server": {
@@ -77,8 +83,10 @@ external services are not provisioned by PatchVista.
 metadata, files, unified diff, configuration, commands and screenshot results.
 Command records include status, exit code, duration and log. Screenshot paths are
 relative to the output folder. HTML embeds all its images and the report data.
+The top-level `setup` array uses the same paired result format as `checks`.
+Skipped commands carry a reason in `log` and have a null exit code.
 
 Transitions are `passing`, `improved`, `regression`, `still-failing` or
-`inconclusive`. Missing commands and timeouts are inconclusive. The overall
+`inconclusive`. Missing commands, timeouts and skipped results are inconclusive. The overall
 verdict prioritizes head command failure, then incomplete evidence, then visual
 review, then passing evidence. No checks and no pages produces `incomplete`.

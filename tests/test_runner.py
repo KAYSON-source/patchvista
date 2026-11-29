@@ -3,6 +3,7 @@ import os
 
 import pytest
 
+from patchvista import runner
 from patchvista.config import PatchVistaError
 from patchvista.git import changes, resolve
 from patchvista.runner import run, transition, verdict
@@ -41,9 +42,72 @@ def test_reversed_snapshots_report_a_regression(repo, tmp_path):
     assert result["checks"][0]["transition"] == "regression"
 
 
+def test_setup_blocks_only_the_affected_revision(repo, tmp_path, monkeypatch):
+    path, base, head, git = repo
+    worktrees = git("worktree", "list", "--porcelain")
+    captures = []
+
+    def capture(cwd, label, config, output):
+        assert (cwd / "ready").is_file()
+        captures.append(label)
+        return [{"name": "Home", "path": "/", "status": "captured"}]
+
+    monkeypatch.setattr(runner, "require_visual", lambda: None)
+    monkeypatch.setattr(runner, "capture_revision", capture)
+    config = {
+        "setup": [
+            {"name": "Prepare", "command": ["{python}", "result.py"]},
+            {
+                "name": "Build",
+                "command": ["{python}", "-c", "from pathlib import Path; Path('ready').touch()"],
+            },
+        ],
+        "checks": [
+            {
+                "name": "Verify",
+                "command": [
+                    "{python}",
+                    "-c",
+                    "from pathlib import Path; assert Path('ready').is_file()",
+                ],
+            }
+        ],
+        "server": {"command": ["unused", "{port}"]},
+        "pages": [{"name": "Home", "path": "/"}],
+    }
+    output = tmp_path / "report"
+    report = run(path, base, head, config, output, progress=lambda _: None)
+
+    assert report["verdict"] == "incomplete"
+    assert report["setup"][0]["base"]["status"] == "failed"
+    assert report["setup"][0]["base"]["exit_code"] == 1
+    assert report["setup"][0]["head"]["status"] == "passed"
+    for comparison in (report["setup"][1], report["checks"][0]):
+        assert comparison["base"]["status"] == "skipped"
+        assert comparison["base"]["exit_code"] is None
+        assert "Prepare" in comparison["base"]["log"]
+        assert comparison["head"]["status"] == "passed"
+        assert comparison["transition"] == "inconclusive"
+    assert report["pages"][0]["base"]["status"] == "skipped"
+    assert report["pages"][0]["status"] == "incomplete"
+    assert captures == ["head"]
+    assert not (path / "ready").exists()
+    assert git("worktree", "list", "--porcelain") == worktrees
+    data = json.loads((output / "report.json").read_text(encoding="utf-8"))
+    assert data["setup"] == report["setup"]
+    html = (output / "index.html").read_text(encoding="utf-8")
+    assert "<h2>Setup steps</h2>" in html
+    assert "Skipped because setup step" in html
+    summary = (output / "summary.md").read_text(encoding="utf-8")
+    assert "| Prepare | failed | passed | improved |" in summary
+    assert "| Verify | skipped | passed | inconclusive |" in summary
+
+
 def test_no_evidence_is_never_a_pass(repo, tmp_path):
     path, base, head, _ = repo
-    result = run(path, base, head, {}, tmp_path / "report", progress=lambda _: None)
+    config = {"setup": [{"name": "Prepare", "command": ["{python}", "-c", "pass"]}]}
+    result = run(path, base, head, config, tmp_path / "report", progress=lambda _: None)
+    assert result["setup"][0]["transition"] == "passing"
     assert result["verdict"] == "incomplete"
 
 

@@ -27,6 +27,7 @@ def badge(status):
         "unchanged": "Unchanged",
         "error": "Error",
         "timeout": "Timed out",
+        "skipped": "Skipped",
     }
     return f'<span class="badge {esc(status)}"><i></i>{labels.get(status, esc(status))}</span>'
 
@@ -35,26 +36,33 @@ def image_uri(path):
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def checks_html(report):
+def command_cards(comparisons):
     cards = []
-    for index, check in enumerate(report["checks"]):
+    for check in comparisons:
         columns = []
         for label in ("base", "head"):
             result = check[label]
+            if result["status"] == "skipped":
+                details = f'<p class="muted">{esc(result["log"])}</p>'
+            else:
+                exit_code = result["exit_code"]
+                duration = f"{result['duration']:.2f}s"
+                if exit_code is not None:
+                    duration = f"Exit {exit_code} · {duration}"
+                details = (
+                    f'<p class="muted">{esc(duration)}</p>'
+                    f"<details><summary>View command output</summary><pre>{esc(result['log'] or 'No output.')}</pre></details>"
+                )
             columns.append(
                 f'<div class="check-result"><div class="row"><span class="eyebrow">{label.upper()}</span>{badge(result["status"])}</div>'
                 f'<div class="command">{esc(" ".join(result["command"]))}</div>'
-                f'<p class="muted">Exit {esc(result["exit_code"])} · {result["duration"]:.2f}s</p>'
-                f"<details><summary>View command output</summary><pre>{esc(result['log'] or 'No output.')}</pre></details></div>"
+                f"{details}</div>"
             )
         cards.append(
-            f'<article class="check-card evidence-item" data-category="checks"><header class="card-header"><div class="row"><span class="number">{index + 1:02}</span><h3>{esc(check["name"])}</h3></div>{badge(check["transition"])}</header>'
+            f'<article class="check-card evidence-item" data-category="checks"><header class="card-header"><h3>{esc(check["name"])}</h3>{badge(check["transition"])}</header>'
             f'<div class="check-columns">{"".join(columns)}</div></article>'
         )
-    return (
-        "".join(cards)
-        or '<div class="empty">No commands configured. Add a check to collect test evidence.</div>'
-    )
+    return "".join(cards)
 
 
 def pages_html(report, output):
@@ -124,6 +132,19 @@ def code_html(report):
     return f'<div class="file-panel"><ul class="file-list">{"".join(rows) or "<li>No file changes.</li>"}</ul><details class="code-details"><summary>Read unified diff</summary><pre class="code-diff">{"".join(lines)}</pre></details>{truncated}</div>'
 
 
+def command_table(comparisons, heading):
+    lines = [
+        f"| {heading} | Base | Head | Change |",
+        "| --- | --- | --- | --- |",
+    ]
+    for check in comparisons:
+        name = check["name"].replace("|", "\\|").replace("\n", " ")
+        lines.append(
+            f"| {name} | {check['base']['status']} | {check['head']['status']} | {check['transition']} |"
+        )
+    return lines
+
+
 def markdown(report):
     lines = [
         f"## PatchVista · {report['title']}",
@@ -131,16 +152,12 @@ def markdown(report):
         f"**Result:** {report['verdict']}",
         f"**Revisions:** `{report['base']['sha'][:8]}` → `{report['head']['sha'][:8]}`",
         "",
-        "| Check | Base | Head | Change |",
-        "| --- | --- | --- | --- |",
     ]
-    for check in report["checks"]:
-        name = check["name"].replace("|", "\\|").replace("\n", " ")
-        lines.append(
-            f"| {name} | {check['base']['status']} | {check['head']['status']} | {check['transition']} |"
-        )
+    if report.get("setup"):
+        lines += command_table(report["setup"], "Setup step") + [""]
+    if report["checks"]:
+        lines += command_table(report["checks"], "Check") + [""]
     lines += [
-        "",
         f"{len(report['files'])} changed files · {len(report['pages'])} visual comparisons",
         "",
         "Results describe the configured checks on committed snapshots; human review remains necessary.",
@@ -165,13 +182,14 @@ def write_report(report, output):
         ),
         "incomplete": (
             "More evidence is needed.",
-            "Some checks could not finish, or no checks were configured. Review the details before drawing a conclusion.",
+            "Some evidence is missing. Review the setup, commands and screenshots below.",
         ),
     }
     headline, description = descriptions[report["verdict"]]
     passed = sum(check["head"]["status"] == "passed" for check in report["checks"])
     added = sum(file["added"] for file in report["files"])
     deleted = sum(file["deleted"] for file in report["files"])
+    setup = command_cards(report.get("setup", []))
     mapping = {
         "TITLE": esc(report["title"]),
         "REPO": esc(report["repository"]),
@@ -184,10 +202,13 @@ def write_report(report, output):
         "ADDITIONS": str(added),
         "DELETIONS": str(deleted),
         "CHECKS_COUNT": str(len(report["checks"])),
+        "COMMANDS_COUNT": str(len(report.get("setup", [])) + len(report["checks"])),
         "CHECKS_PASSED": str(passed),
         "PAGES_COUNT": str(len(report["pages"])),
         "CHANGED_PAGES": str(sum(p["status"] == "review" for p in report["pages"])),
-        "CHECKS": checks_html(report),
+        "SETUP": '<div class="section-label"><h2>Setup steps</h2></div>' + setup if setup else "",
+        "CHECKS": command_cards(report["checks"])
+        or '<div class="empty">No checks configured.</div>',
         "PAGES": pages_html(report, output),
         "CODE": code_html(report),
         "DATA": json.dumps(report, ensure_ascii=False)

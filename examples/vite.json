@@ -1,8 +1,10 @@
 {
   "version": 1,
   "title": "Frontend verification",
+  "setup": [
+    {"name": "Install dependencies", "command": ["npm", "ci"], "timeout": 180}
+  ],
   "checks": [
-    {"name": "Install dependencies", "command": ["npm", "ci"], "timeout": 180},
     {"name": "Unit tests", "command": ["npm", "run", "test", "--", "--run"], "timeout": 120}
   ],
   "server": {
