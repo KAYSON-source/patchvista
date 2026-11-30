@@ -102,3 +102,46 @@ def test_failed_preview_produces_incomplete_evidence(repo, tmp_path):
     assert report["verdict"] == "incomplete"
     assert "before it was ready" in report["pages"][0]["base"]["error"]
     assert git("worktree", "list", "--porcelain") == before
+
+
+@pytest.mark.visual
+@pytest.mark.skipif(
+    os.environ.get("PATCHVISTA_BROWSER_TESTS") != "1", reason="Set PATCHVISTA_BROWSER_TESTS=1"
+)
+@pytest.mark.parametrize("captured, skipped", [("head", "base"), ("base", "head")])
+def test_incomplete_report_embeds_the_available_screenshot(repo, tmp_path, captured, skipped):
+    from playwright.sync_api import sync_playwright
+
+    from patchvista.runner import run
+
+    path, base, head, _ = repo
+    if captured == "base":
+        base, head = head, base
+    config = {
+        "setup": [{"name": "Prepare preview", "command": ["{python}", "result.py"]}],
+        "server": {
+            "command": ["{python}", "-m", "http.server", "{port}", "--bind", "127.0.0.1"],
+        },
+        "pages": [{"name": "Home", "path": "/"}],
+    }
+    output = tmp_path / "report"
+    report = run(path, base, head, config, output, progress=lambda _: None)
+    assert report["verdict"] == "incomplete"
+    evidence = report["pages"][0]
+    assert evidence[captured]["status"] == "captured"
+    assert evidence[skipped]["status"] == "skipped"
+
+    # The offline HTML keeps the image after the original PNG is removed.
+    (output / evidence[captured]["image"]).unlink()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chromium")
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto((output / "index.html").as_uri())
+        card = page.locator("#visual article")
+        image = card.get_by_role("img", name=f"Home ({captured.upper()} screenshot)")
+        assert image.is_visible()
+        assert image.evaluate("element => element.complete && element.naturalWidth > 0")
+        assert card.get_by_text("Skipped because setup step", exact=False).is_visible()
+        assert card.get_by_role("slider").count() == 0
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser.close()

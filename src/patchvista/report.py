@@ -28,6 +28,7 @@ def badge(status):
         "error": "Error",
         "timeout": "Timed out",
         "skipped": "Skipped",
+        "captured": "Captured",
     }
     return f'<span class="badge {esc(status)}"><i></i>{labels.get(status, esc(status))}</span>'
 
@@ -65,19 +66,51 @@ def command_cards(comparisons):
     return "".join(cards)
 
 
+def incomplete_page_html(page, output):
+    panels = []
+    for label in ("base", "head"):
+        capture = page[label]
+        status = capture["status"]
+        reason = capture.get("error") or "Screenshot unavailable."
+        image = None
+        if status == "captured" and capture.get("image"):
+            try:
+                image = image_uri(output / capture["image"])
+            except OSError:
+                pass
+        if status == "captured" and image is None:
+            status = "error"
+            reason = "The saved screenshot could not be read."
+        if image:
+            content = (
+                f'<img class="partial-screenshot" alt="{esc(page["name"])} ({label.upper()} screenshot)"'
+                f' src="{image}">'
+            )
+            if capture["errors"]:
+                content += (
+                    f"<details><summary>{len(capture['errors'])} browser error(s)</summary>"
+                    f"<pre>{esc(chr(10).join(capture['errors']))}</pre></details>"
+                )
+        else:
+            content = f"<pre>{esc(reason)}</pre>"
+        panels.append(
+            f'<div class="check-result"><div class="row"><span class="eyebrow">{label.upper()}</span>'
+            f"{badge(status)}</div>{content}</div>"
+        )
+    error = f"<pre>{esc(page['error'])}</pre>" if page.get("error") else ""
+    return (
+        '<article class="visual-card evidence-item" data-category="visual">'
+        f'<header class="card-header"><div><h3>{esc(page["name"])}</h3>'
+        f'<p class="muted route">{esc(page["path"])}</p></div>{badge("incomplete")}</header>'
+        f'{error}<div class="check-columns">{"".join(panels)}</div></article>'
+    )
+
+
 def pages_html(report, output):
     cards = []
     for page in report["pages"]:
         if page["status"] == "incomplete":
-            errors = [page.get("error", "")]
-            errors += [
-                f"{label}: {page[label].get('error', '')}"
-                for label in ("base", "head")
-                if page[label].get("error")
-            ]
-            cards.append(
-                f'<article class="visual-card evidence-item" data-category="visual"><header class="card-header"><h3>{esc(page["name"])}</h3>{badge("incomplete")}</header><pre>{esc(chr(10).join(filter(None, errors)))}</pre></article>'
-            )
+            cards.append(incomplete_page_html(page, output))
             continue
         before = image_uri(output / page["base"]["image"])
         after = image_uri(output / page["head"]["image"])

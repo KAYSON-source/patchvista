@@ -41,6 +41,9 @@ Animations are disabled and carets hidden. Load timeout is 30 seconds; selector
 and screenshot timeout is 15 seconds; fonts have 10 seconds to finish loading.
 Head page errors trigger visual review.
 
+If a comparison is incomplete, the HTML report shows each available screenshot
+alongside the reason a capture or comparison failed.
+
 ## Pixel comparison
 
 `visual.pixel_tolerance` defaults to `16` (integer 0–255). A pixel changes when
