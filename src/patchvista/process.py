@@ -58,6 +58,10 @@ def stop(process):
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError:
+            # The group can become inaccessible after its leader has exited.
+            if process.poll() is None:
+                raise
         process.wait()
     elif process.poll() is None:
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)

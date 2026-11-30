@@ -1,10 +1,12 @@
 import os
+import signal
 import sys
 import time
+from unittest.mock import Mock, call
 
 import pytest
 
-from patchvista.process import expand, run_command
+from patchvista.process import expand, run_command, stop
 
 
 def test_argument_arrays_are_not_shell_commands(tmp_path):
@@ -53,3 +55,16 @@ def test_timeout_stops_descendants(tmp_path):
     assert result["status"] == "timeout"
     time.sleep(0.8)
     assert not marker.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process group assertion")
+def test_cleanup_reaps_an_exited_process_if_the_group_is_inaccessible(monkeypatch):
+    process = Mock(pid=42)
+    process.poll.return_value = -signal.SIGTERM
+    killpg = Mock(side_effect=[None, PermissionError("Operation not permitted")])
+    monkeypatch.setattr(os, "killpg", killpg)
+
+    stop(process)
+
+    assert killpg.call_args_list == [call(42, signal.SIGTERM), call(42, signal.SIGKILL)]
+    assert process.wait.call_args_list == [call(timeout=2), call()]
