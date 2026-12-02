@@ -101,6 +101,7 @@ def test_setup_blocks_only_the_affected_revision(repo, tmp_path, monkeypatch):
     summary = (output / "summary.md").read_text(encoding="utf-8")
     assert "| Prepare | failed | passed | improved |" in summary
     assert "| Verify | skipped | passed | inconclusive |" in summary
+    assert "| Home | skipped | captured | incomplete | — |" in summary
 
 
 def test_no_evidence_is_never_a_pass(repo, tmp_path):

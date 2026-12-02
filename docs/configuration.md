@@ -44,6 +44,10 @@ Head page errors trigger visual review.
 If a comparison is incomplete, the HTML report shows each available screenshot
 alongside the reason a capture or comparison failed.
 
+The PR summary lists each page's capture status for both revisions, comparison
+result, and percentage of pixels changed when the comparison completed. The HTML
+report's **Copy PR summary** button uses the same text as `summary.md`.
+
 ## Pixel comparison
 
 `visual.pixel_tolerance` defaults to `16` (integer 0–255). A pixel changes when

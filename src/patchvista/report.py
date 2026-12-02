@@ -165,15 +165,44 @@ def code_html(report):
     return f'<div class="file-panel"><ul class="file-list">{"".join(rows) or "<li>No file changes.</li>"}</ul><details class="code-details"><summary>Read unified diff</summary><pre class="code-diff">{"".join(lines)}</pre></details>{truncated}</div>'
 
 
+def _table_name(name):
+    return " ".join(name.splitlines()).replace("\\", "\\\\").replace("|", "\\|")
+
+
 def command_table(comparisons, heading):
     lines = [
         f"| {heading} | Base | Head | Change |",
         "| --- | --- | --- | --- |",
     ]
     for check in comparisons:
-        name = check["name"].replace("|", "\\|").replace("\n", " ")
+        name = _table_name(check["name"])
         lines.append(
             f"| {name} | {check['base']['status']} | {check['head']['status']} | {check['transition']} |"
+        )
+    return lines
+
+
+def visual_table(pages):
+    lines = [
+        "| Page | Base capture | Head capture | Result | Pixels changed |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for page in pages:
+        status = page["status"]
+        ratio = "—"
+        if status != "incomplete":
+            ratio = f"{page['changed_ratio']:.2%}"
+            details = []
+            if page["dimensions_changed"]:
+                details.append("dimensions changed")
+            errors = len(page["head"]["errors"])
+            if errors:
+                details.append(f"head browser errors: {errors}")
+            if details:
+                status += f" ({', '.join(details)})"
+        lines.append(
+            f"| {_table_name(page['name'])} | {page['base']['status']} | "
+            f"{page['head']['status']} | {status} | {ratio} |"
         )
     return lines
 
@@ -190,6 +219,8 @@ def markdown(report):
         lines += command_table(report["setup"], "Setup step") + [""]
     if report["checks"]:
         lines += command_table(report["checks"], "Check") + [""]
+    if report["pages"]:
+        lines += visual_table(report["pages"]) + [""]
     lines += [
         f"{len(report['files'])} changed files · {len(report['pages'])} visual comparisons",
         "",
@@ -223,6 +254,7 @@ def write_report(report, output):
     added = sum(file["added"] for file in report["files"])
     deleted = sum(file["deleted"] for file in report["files"])
     setup = command_cards(report.get("setup", []))
+    summary = markdown(report)
     mapping = {
         "TITLE": esc(report["title"]),
         "REPO": esc(report["repository"]),
@@ -247,7 +279,7 @@ def write_report(report, output):
         "DATA": json.dumps(report, ensure_ascii=False)
         .replace("<", "\\u003c")
         .replace("&", "\\u0026"),
-        "MARKDOWN": json.dumps(markdown(report), ensure_ascii=False).replace("<", "\\u003c"),
+        "MARKDOWN": json.dumps(summary, ensure_ascii=False).replace("<", "\\u003c"),
     }
     for label in ("base", "head"):
         ref = report[label]
@@ -256,4 +288,4 @@ def write_report(report, output):
         mapping[label.upper() + "_REF"] = esc(ref["ref"])
     template = re.sub(r"\{\{([A-Z_]+)\}\}", lambda match: mapping[match.group(1)], template)
     (output / "index.html").write_text(template, encoding="utf-8")
-    (output / "summary.md").write_text(markdown(report), encoding="utf-8")
+    (output / "summary.md").write_text(summary, encoding="utf-8")

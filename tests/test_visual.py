@@ -1,3 +1,4 @@
+import json
 import os
 
 import pytest
@@ -47,6 +48,12 @@ def test_demo_and_report_controls(tmp_path):
     assert len(report["pages"]) == 2
     assert all(page["status"] == "review" for page in report["pages"])
     assert all(page["changed_pixels"] > 0 for page in report["pages"])
+    summary = (output / "report" / "summary.md").read_text(encoding="utf-8")
+    for comparison in report["pages"]:
+        assert (
+            f"| {comparison['name']} | captured | captured | review | "
+            f"{comparison['changed_ratio']:.2%} |"
+        ) in summary
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chromium")
         page = browser.new_page(viewport={"width": 1440, "height": 1100})
@@ -54,6 +61,7 @@ def test_demo_and_report_controls(tmp_path):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto((output / "report" / "index.html").as_uri())
         assert page.title() == "Checkout, verified. · PatchVista"
+        assert json.loads(page.locator("#summary-data").text_content()) == summary
         page.get_by_role("button", name="Screenshots 2").click()
         assert page.locator("#checks").is_hidden()
         assert page.locator("#visual").is_visible()
