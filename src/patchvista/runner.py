@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import platform
@@ -59,6 +60,29 @@ def _run_steps(config, report, label, cwd, progress):
     return blocked
 
 
+@contextlib.contextmanager
+def _reserve_output(output):
+    try:
+        output.mkdir(parents=True, exist_ok=True)
+    except FileExistsError as exc:
+        raise PatchVistaError(f"Output must be a new or empty directory: {output}") from exc
+
+    lock = output / ".patchvista-running"
+    try:
+        lock.touch(exist_ok=False)
+    except FileExistsError as exc:
+        raise PatchVistaError(
+            f"Output directory is in use. Choose a new or empty directory: {output}"
+        ) from exc
+
+    try:
+        if any(entry != lock for entry in output.iterdir()):
+            raise PatchVistaError(f"Output must be a new or empty directory: {output}")
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def run(repo: Path, base_ref: str, head_ref: str, config: dict, output: Path, progress=print):
     started = time.monotonic()
     config = validate_config(config)
@@ -66,62 +90,60 @@ def run(repo: Path, base_ref: str, head_ref: str, config: dict, output: Path, pr
     base = resolve(repo, base_ref)
     head = resolve(repo, head_ref)
     output = output.expanduser().resolve()
-    if output.exists() and (not output.is_dir() or any(output.iterdir())):
-        raise PatchVistaError(f"Output must be a new or empty directory: {output}")
     # Prevent output from corrupting the repository or Git administration directories.
     git_dir = repo / ".git"
     if output == repo or output == git_dir or git_dir in output.parents:
         raise PatchVistaError("Output cannot replace a repository or its .git directory.")
     if config["pages"]:
         require_visual()
-    output.mkdir(parents=True, exist_ok=True)
-    files, diff, truncated = changes(repo, base, head)
-    report = {
-        "schema_version": 1,
-        "tool": "PatchVista",
-        "version": __version__,
-        "runtime": {"python": platform.python_version(), "system": platform.system()},
-        "title": config["title"],
-        "repository": repo.name,
-        "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "base": revision(repo, base, base_ref),
-        "head": revision(repo, head, head_ref),
-        "files": files,
-        "diff": diff,
-        "diff_truncated": truncated,
-        "setup": [{"name": step["name"]} for step in config["setup"]],
-        "checks": [{"name": step["name"]} for step in config["checks"]],
-        "pages": [],
-        "config": config,
-        "scope": "Committed snapshots only. Uncommitted and untracked source files are not included.",
-    }
-    page_results = {"base": [], "head": []}
-    with checkouts(repo, base, head) as paths:
-        for label in ("base", "head"):
-            blocked = _run_steps(config, report, label, paths[label], progress)
-            if blocked:
-                page_results[label] = [
-                    {
-                        "name": page["name"],
-                        "path": page["path"],
-                        "status": "skipped",
-                        "errors": [],
-                        "error": blocked,
-                    }
-                    for page in config["pages"]
-                ]
-            elif config["pages"]:
-                progress(f"  {label:4} · capturing {len(config['pages'])} page(s) …")
-                page_results[label] = capture_revision(paths[label], label, config, output)
-    for comparison in report["setup"] + report["checks"]:
-        comparison["transition"] = transition(
-            comparison["base"]["status"], comparison["head"]["status"]
+    with _reserve_output(output):
+        files, diff, truncated = changes(repo, base, head)
+        report = {
+            "schema_version": 1,
+            "tool": "PatchVista",
+            "version": __version__,
+            "runtime": {"python": platform.python_version(), "system": platform.system()},
+            "title": config["title"],
+            "repository": repo.name,
+            "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "base": revision(repo, base, base_ref),
+            "head": revision(repo, head, head_ref),
+            "files": files,
+            "diff": diff,
+            "diff_truncated": truncated,
+            "setup": [{"name": step["name"]} for step in config["setup"]],
+            "checks": [{"name": step["name"]} for step in config["checks"]],
+            "pages": [],
+            "config": config,
+            "scope": "Committed snapshots only. Uncommitted and untracked source files are not included.",
+        }
+        page_results = {"base": [], "head": []}
+        with checkouts(repo, base, head) as paths:
+            for label in ("base", "head"):
+                blocked = _run_steps(config, report, label, paths[label], progress)
+                if blocked:
+                    page_results[label] = [
+                        {
+                            "name": page["name"],
+                            "path": page["path"],
+                            "status": "skipped",
+                            "errors": [],
+                            "error": blocked,
+                        }
+                        for page in config["pages"]
+                    ]
+                elif config["pages"]:
+                    progress(f"  {label:4} · capturing {len(config['pages'])} page(s) …")
+                    page_results[label] = capture_revision(paths[label], label, config, output)
+        for comparison in report["setup"] + report["checks"]:
+            comparison["transition"] = transition(
+                comparison["base"]["status"], comparison["head"]["status"]
+            )
+        report["pages"] = compare_pages(page_results["base"], page_results["head"], config, output)
+        report["verdict"] = verdict(report["checks"], report["pages"])
+        report["duration"] = round(time.monotonic() - started, 3)
+        (output / "report.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-    report["pages"] = compare_pages(page_results["base"], page_results["head"], config, output)
-    report["verdict"] = verdict(report["checks"], report["pages"])
-    report["duration"] = round(time.monotonic() - started, 3)
-    (output / "report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    write_report(report, output)
-    return report
+        write_report(report, output)
+        return report

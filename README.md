@@ -126,7 +126,8 @@ remaining steps, checks and screenshots as skipped. The other revision still run
 | `incomplete` | Missing evidence, setup failure, timeout, execution/preview error or no checks | `2` |
 
 Use `--fail-on-visual` to make `review` exit `1`. Invalid configuration and unknown
-revisions exit `2`. Nonempty output directories are never overwritten.
+revisions exit `2`. Give each concurrent run its own output directory. An
+output directory already in use or containing files causes exit `2`.
 
 ## Scope
 

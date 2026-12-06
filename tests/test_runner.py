@@ -1,5 +1,7 @@
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 
@@ -134,6 +136,48 @@ def test_existing_output_is_not_overwritten(repo, tmp_path):
     with pytest.raises(PatchVistaError, match="empty directory"):
         run(path, base, head, CONFIG, output)
     assert (output / "index.html").read_text() == "keep"
+
+
+def test_concurrent_run_cannot_claim_the_same_output(repo, tmp_path, monkeypatch):
+    path, base, head, _ = repo
+    output = tmp_path / "report"
+    output.mkdir()
+    started, finish = Event(), Event()
+
+    def pause_first_run(repo_path, base_sha, head_sha):
+        if base_sha == base:
+            started.set()
+            assert finish.wait(timeout=10)
+        return changes(repo_path, base_sha, head_sha)
+
+    monkeypatch.setattr(runner, "changes", pause_first_run)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(run, path, base, head, CONFIG, output, lambda _: None)
+        try:
+            assert started.wait(timeout=10)
+            with pytest.raises(PatchVistaError, match="in use"):
+                run(path, head, base, CONFIG, output, progress=lambda _: None)
+        finally:
+            finish.set()
+        assert first.result(timeout=10)["verdict"] == "passed"
+
+    assert {entry.name for entry in output.iterdir()} == {"index.html", "report.json", "summary.md"}
+
+
+def test_failed_run_releases_empty_output(repo, tmp_path, monkeypatch):
+    path, base, head, _ = repo
+    output = tmp_path / "report"
+
+    def fail_to_read_diff(*args):
+        raise PatchVistaError("Could not read diff")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "changes", fail_to_read_diff)
+        with pytest.raises(PatchVistaError, match="Could not read diff"):
+            run(path, base, head, CONFIG, output, progress=lambda _: None)
+
+    assert list(output.iterdir()) == []
+    assert run(path, base, head, CONFIG, output, progress=lambda _: None)["verdict"] == "passed"
 
 
 def test_malicious_html_is_escaped_and_placeholders_are_not_recursive(repo, tmp_path):
