@@ -1,13 +1,14 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 
 import pytest
 
 from patchvista import runner
 from patchvista.config import PatchVistaError
-from patchvista.git import changes, resolve
+from patchvista.git import changes, checkouts, git, resolve
 from patchvista.runner import run, transition, verdict
 
 CONFIG = {"checks": [{"name": "Behavior", "command": ["{python}", "result.py"], "timeout": 5}]}
@@ -220,6 +221,34 @@ def test_invalid_revision_rejected(repo):
     for ref in ("--help", "not-a-real-ref"):
         with pytest.raises(PatchVistaError):
             resolve(path, ref)
+
+
+@pytest.mark.parametrize("run_failed", [False, True])
+def test_worktree_cleanup_continues_after_remove_error(repo, monkeypatch, caplog, run_failed):
+    path, base, head, list_git = repo
+    removed = []
+
+    def git_with_remove_error(repo_path, *args):
+        if args[:2] == ("worktree", "remove"):
+            label = Path(args[-1]).name
+            removed.append(label)
+            if label == "head":
+                raise PatchVistaError("Head is busy")
+        return git(repo_path, *args)
+
+    monkeypatch.setattr("patchvista.git.git", git_with_remove_error)
+    message = "Verification failed" if run_failed else "Head is busy"
+    with pytest.raises(PatchVistaError, match=message):
+        with checkouts(path, base, head):
+            if run_failed:
+                raise PatchVistaError("Verification failed")
+
+    assert removed == ["head", "base"]
+    assert not any(
+        line.endswith("/base") for line in list_git("worktree", "list", "--porcelain").splitlines()
+    )
+    if run_failed:
+        assert "Head is busy" in caplog.text
 
 
 @pytest.mark.parametrize(

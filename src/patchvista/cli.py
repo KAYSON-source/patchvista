@@ -118,7 +118,7 @@ def main(argv=None):
         print(f"patchvista: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
-        print("\npatchvista: interrupted; temporary checkouts were cleaned up.", file=sys.stderr)
+        print("\npatchvista: interrupted.", file=sys.stderr)
         return 130
 
 

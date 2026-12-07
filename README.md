@@ -144,8 +144,9 @@ output directory already in use or containing files causes exit `2`.
   Comparison errors remain visible as incomplete evidence.
 - Reports contain diffs, logs and screenshots. Inspect before sharing: automatic
   secret redaction is not included.
-- Normal completion and handled errors clean up worktrees and preview processes.
-  Forced OS termination may require `git worktree prune`.
+- PatchVista attempts to remove both temporary worktrees when a run ends and
+  reports cleanup failures. A failed cleanup or forced termination can leave
+  stale entries in `git worktree list`.
 
 ## CI and development
 

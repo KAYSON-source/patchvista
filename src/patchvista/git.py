@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import subprocess
 import tempfile
 from pathlib import Path
@@ -92,14 +93,25 @@ def changes(repo, base, head):
 
 @contextlib.contextmanager
 def checkouts(repo, base, head):
-    with tempfile.TemporaryDirectory(prefix="patchvista-") as directory:
+    with tempfile.TemporaryDirectory(prefix="patchvista-", ignore_cleanup_errors=True) as directory:
         paths = {}
+        completed = False
         try:
             for label, sha in (("base", base), ("head", head)):
                 path = Path(directory) / label
                 git(repo, "worktree", "add", "--detach", str(path), sha)
                 paths[label] = path
             yield paths
+            completed = True
         finally:
-            for path in reversed(list(paths.values())):
-                git(repo, "worktree", "remove", "--force", str(path))
+            cleanup_errors = []
+            for label, path in reversed(paths.items()):
+                try:
+                    git(repo, "worktree", "remove", "--force", str(path))
+                except PatchVistaError as exc:
+                    cleanup_errors.append(f"Could not remove the temporary {label} worktree. {exc}")
+            if cleanup_errors:
+                message = "\n".join(cleanup_errors)
+                if completed:
+                    raise PatchVistaError(message)
+                logging.getLogger(__name__).warning("%s", message)
