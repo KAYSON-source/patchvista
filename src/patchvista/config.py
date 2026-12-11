@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 
 
@@ -14,7 +13,7 @@ class PatchVistaError(Exception):
 def positive(value, name, maximum=86400):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise PatchVistaError(f"{name} must be a number.")
-    if not math.isfinite(value) or not 0 < value <= maximum:
+    if not 0 < value <= maximum:
         raise PatchVistaError(f"{name} must be greater than 0 and at most {maximum}.")
     return value
 
@@ -141,7 +140,6 @@ def validate_config(raw):
     if (
         isinstance(threshold, bool)
         or not isinstance(threshold, (int, float))
-        or not math.isfinite(threshold)
         or not 0 <= threshold <= 1
     ):
         raise PatchVistaError("visual.threshold must be a finite ratio from 0 to 1.")

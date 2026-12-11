@@ -19,6 +19,20 @@ def test_missing_config_returns_usage_error(tmp_path):
     assert main(["run", "--base", "HEAD", "--config", str(tmp_path / "missing.json")]) == 2
 
 
+@pytest.mark.parametrize(
+    ("config", "field"),
+    [
+        ({"checks": [{"name": "Tests", "command": ["python"], "timeout": 10**400}]}, "timeout"),
+        ({"visual": {"threshold": 10**400}}, "visual.threshold"),
+    ],
+)
+def test_oversized_config_numbers_return_usage_error(tmp_path, capsys, config, field):
+    path = tmp_path / "patchvista.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert main(["run", "--base", "HEAD", "--config", str(path)]) == 2
+    assert field in capsys.readouterr().err
+
+
 def test_cli_runs_real_revisions(repo, tmp_path):
     path, base, head, _ = repo
     config = path / "patchvista.json"
